@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
 # SPDX-License-Identifier: Apache-2.0
 
-name: CD Linux Package action
+name: Generate Linux Package action
 
 description: |
   Build linux packages (DEB/RPM), using CMake/CPack
@@ -450,80 +450,6 @@ runs:
           exit 1
         fi
         echo "Package built successfully: ${{ steps.build.outputs.package_path }}"
-
-#    - name: Determine Docker image for install test
-#      id: docker-image
-#      if: ${{ inputs.install_test == 'true' }}
-#      shell: python3 {0}
-#      run: |
-#        import os
-#
-#        os_id = '${{ inputs.os }}'
-#
-#        # Map OS names that differ from their Docker Hub image name.
-#        image_name_map = {
-#            'rocky': 'rockylinux/rockylinux',
-#        }
-#
-#        # Parse "<name>-<version>" from the os input.
-#        name, _, version = os_id.partition('-')
-#        image_name = image_name_map.get(name, name)
-#        is_library = '/' not in image_name
-#        docker_ref = f"{image_name}:{version}" if version else image_name
-#
-#        docker_image = "${{ inputs.install_test_os_image }}" if "${{ inputs.install_test_os_image }}" else f"eccr.ecmwf.int/docker-hub-proxy/{'library/' if is_library else ''}{docker_ref}"
-#
-#        if docker_image:
-#            print(f"Mapped OS '{os_id}' to Docker image '{docker_image}'")
-#        else:
-#            print(f"::warning::No Docker image mapping for OS '{os_id}', skipping install test")
-#
-#        with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-#            f.write(f"docker_image={docker_image}\n")
-#
-#    - name: Test package installation in Docker
-#      if: ${{ inputs.install_test == 'true' && steps.docker-image.outputs.docker_image != '' }}
-#      shell: bash
-#      run: |
-#        set -euo pipefail
-#
-#        package_path="${{ steps.build.outputs.package_path }}"
-#        package_name="$(basename "$package_path")"
-#        docker_image="${{ steps.docker-image.outputs.docker_image }}"
-#        cpack_generator="${{ steps.config.outputs.cpack_generator }}"
-#        os_id="${{ inputs.os }}"
-#        install_test_command="${{ inputs.install_test_command }}"
-#
-#        echo "Testing package installation in Docker container"
-#        echo "  Image: $docker_image"
-#        echo "  Package: $package_name"
-#        if [ -n "$install_test_command" ]; then
-#          echo "  Post-install command: $install_test_command"
-#        fi
-#
-#        if [ "$cpack_generator" == "DEB" ]; then
-#          install_cmd="apt-get update && apt-get install -y /tmp/$package_name"
-#        elif [ "$cpack_generator" == "RPM" ]; then
-#          case "$os_id" in
-#            rocky-*)
-#              install_cmd="dnf -y install epel-release && dnf install -y /tmp/$package_name"
-#              ;;
-#            *)
-#              install_cmd="dnf install -y /tmp/$package_name"
-#              ;;
-#          esac
-#        else
-#          echo "::error::Unsupported cpack_generator for install test: $cpack_generator"
-#          exit 1
-#        fi
-#
-#        if [ -n "$install_test_command" ]; then
-#          install_cmd="$install_cmd && $install_test_command"
-#        fi
-#
-#        docker run --rm -i "$docker_image" sh -xc "cat > /tmp/$package_name && $install_cmd" < "$package_path"
-#
-#        echo "Package installation test passed"
 
     - name: Upload artifact
       uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

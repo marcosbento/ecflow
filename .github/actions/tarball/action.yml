@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
 # SPDX-License-Identifier: Apache-2.0
 
-name: CD Source Package action
+name: Generate Source Package action
 
 description: |
   Build the CPack source tarball of the checked-out project, check it, and keep it as a workflow artifact.
