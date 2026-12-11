@@ -23,6 +23,14 @@ inputs:
       tarball to be reproducible.
     required: false
     default: '3.16.0'
+  cc:
+    description: C compiler to use for the configuration of the project (e.g. gcc-12, clang-16).
+    required: false
+    default: 'gcc'
+  cxx:
+    description: C++ compiler to use for the configuration of the project (e.g. g++-12, clang++-16).
+    required: false
+    default: 'g++'
   cmake-options:
     description: |
       CMake options, one per line. Each line is passed as one argument, verbatim: no shell expansion, no
@@ -119,6 +127,8 @@ runs:
         SOURCE_DIR: ${{ inputs.source-dir }}
         BUILD_DIR: ${{ runner.temp }}/tarball-build
         CMAKE_OPTIONS: ${{ inputs.cmake-options }}
+        CC: ${{ inputs.cc }}
+        CXX: ${{ inputs.cxx }}
       run: |
         set -euo pipefail
         options=()
