@@ -12,14 +12,6 @@ on:
         type: boolean
         default: true
 
-      verify-command:
-        description: The command to run during package verification
-        type: string
-        default: >-
-          /usr/bin/ecflow_client --version &&
-          /usr/bin/ecflow_server --version &&
-          python3 -c 'import ecflow; d = ecflow.Defs(); d.add_suite("s").add_task("t"); print(d)'
-
       deliver-to:
         description: Delivery of the verified packages (dry-run only lists what would be uploaded)
         type: choice
@@ -46,26 +38,99 @@ jobs:
       matrix: &environments
         include:
           - name: ecflow-debian12-linux-package-server
+            package-format: deb
             # The build-image for Debian 12, used to build + package .deb
             build-image: eccr.ecmwf.int/public-ci-images/debian12-gcc12-gfortran12-boost-qt6:latest
             build-os: debian-12
             build-cc: gcc-12
             build-cxx: g++-12
+            cmake-options: |-
+              -DBOOST_ROOT=${BOOST_ROOT_DIR}
+              -DBOOST_INCLUDEDIR=${BOOST_INCLUDE_DIR}
+              -DBOOST_LIBRARYDIR=${BOOST_LIB_DIR}
+              -DBoost_DEBUG=ON
+              -DOPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}
+              -DENABLE_STATIC_BOOST_LIBS=OFF
+              -DINSTALL_PYTHON3_DIR=lib/python3/dist-packages
+              -DENABLE_ALL_TESTS=ON
+              -DENABLE_AVISO=OFF
+              -DENABLE_SSL=ON
+              -DENABLE_SERVER=ON
+              -DENABLE_UI=OFF
+              -DCPACK_PACKAGE_NAME=ecflow
             # The verify-image for Debian 12, used to test the installation of the .deb package
             verify-image: debian:bookworm-slim
+            verify-command: >-
+              /usr/bin/ecflow_client --version &&
+              /usr/bin/ecflow_server --version &&
+              python3 -c 'import ecflow; d = ecflow.Defs(); d.add_suite("s").add_task("t"); print(d)'
             # The Nexus repository of the Debian 12 packages
             nexus-repository: private-debian-bookworm-stable
 
           - name: ecflow-debian13-linux-package-server
+            package-format: deb
             # The build-image for Debian 13, used to build + package .deb
             build-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
             build-os: debian-13
             build-cc: gcc-14
             build-cxx: g++-14
+            cmake-options: |-
+              -DBOOST_ROOT=${BOOST_ROOT_DIR}
+              -DBOOST_INCLUDEDIR=${BOOST_INCLUDE_DIR}
+              -DBOOST_LIBRARYDIR=${BOOST_LIB_DIR}
+              -DBoost_DEBUG=ON
+              -DOPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}
+              -DENABLE_STATIC_BOOST_LIBS=OFF
+              -DINSTALL_PYTHON3_DIR=lib/python3/dist-packages
+              -DENABLE_ALL_TESTS=ON
+              -DENABLE_AVISO=OFF
+              -DENABLE_SSL=ON
+              -DENABLE_SERVER=ON
+              -DENABLE_UI=OFF
+              -DCPACK_PACKAGE_NAME=ecflow
             # The verify-image for Debian 13, used to test the installation of the .deb package
             verify-image: debian:trixie-slim
+            verify-command: >-
+              /usr/bin/ecflow_client --version &&
+              /usr/bin/ecflow_server --version &&
+              python3 -c 'import ecflow; d = ecflow.Defs(); d.add_suite("s").add_task("t"); print(d)'
             # The Nexus repository of the Debian 13 packages
             nexus-repository: private-debian-trixie-stable
+
+          - name: ecflow-rocky8-linux-package-ui
+            package-format: rpm
+            # The build-image for Rocky Linux 8, used to build + package .rpm (Qt5 for ecFlowUI)
+            build-image: eccr.ecmwf.int/public-ci-images/rocky8-gcc8-gfortran8-boost-qt5:latest
+            build-os: rocky-8.10
+            build-cc: gcc
+            build-cxx: g++
+            cmake-options: |-
+              -DBOOST_ROOT=${BOOST_ROOT_DIR}
+              -DBOOST_INCLUDEDIR=${BOOST_INCLUDE_DIR}
+              -DBOOST_LIBRARYDIR=${BOOST_LIB_DIR}
+              -DBoost_DEBUG=ON
+              -DOPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}
+              -DENABLE_STATIC_BOOST_LIBS=OFF
+              -DENABLE_CONFIG_MODE_BOOST=OFF
+              -DENABLE_ALL_TESTS=ON
+              -DENABLE_AVISO=OFF
+              -DENABLE_SSL=ON
+              -DENABLE_SERVER=OFF
+              -DENABLE_HTTP=OFF
+              -DENABLE_UDP=OFF
+              -DENABLE_PYTHON=OFF
+              -DENABLE_UI=ON
+              -DUI_SYSTEM_SERVERS_LIST=/ec/vol/ecflow_def/servers.list.all
+              -DCPACK_PACKAGE_NAME=ecflow-ui
+            # The verify-image for Rocky Linux 8, used to test the installation of the .rpm package
+            verify-image: rockylinux/rockylinux:8.10
+            # ecFlowUI needs a display: check that its executable finds every shared library instead
+            verify-command: >-
+              /usr/bin/ecflow_client --version &&
+              test -x /usr/bin/ecflow_ui &&
+              ! ldd /usr/bin/ecflow_ui.x | grep 'not found'
+            # The Nexus repository of the Rocky Linux 8 packages
+            nexus-repository: private-rocky-stable/8/10/rpms/x86_64
 
     runs-on: ubuntu-latest
 
@@ -108,20 +173,7 @@ jobs:
           os: ${{ matrix.build-os }}
           dependencies: ecmwf/ecbuild
           dependency_branch: develop
-          cmake_options: |-
-            -DBOOST_ROOT=${BOOST_ROOT_DIR}
-            -DBOOST_INCLUDEDIR=${BOOST_INCLUDE_DIR}
-            -DBOOST_LIBRARYDIR=${BOOST_LIB_DIR}
-            -DBoost_DEBUG=ON
-            -DOPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}
-            -DENABLE_STATIC_BOOST_LIBS=OFF
-            -DINSTALL_PYTHON3_DIR=lib/python3/dist-packages
-            -DENABLE_ALL_TESTS=ON
-            -DENABLE_AVISO=OFF
-            -DENABLE_SSL=ON
-            -DENABLE_SERVER=ON
-            -DENABLE_UI=OFF
-            -DCPACK_PACKAGE_NAME=ecflow
+          cmake_options: ${{ matrix.cmake-options }}
           ctest_options: |-
             -L nightly
             -E s_test|s_zombies
@@ -160,11 +212,14 @@ jobs:
     steps:
       - name: Provision dependencies for package verification
         shell: bash
+        env:
+          PACKAGE_FORMAT: ${{ matrix.package-format }}
         run: |
           set -euxo pipefail
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            python3
+          case "${PACKAGE_FORMAT}" in
+            deb) apt-get update && apt-get install -y --no-install-recommends python3 ;;
+            rpm) dnf install -y python3 ;;
+          esac
 
       - name: Download package
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -175,13 +230,29 @@ jobs:
       - name: Install package and run it
         shell: bash
         env:
-          INSTALL_TEST_COMMAND: ${{ inputs.verify-command }}
+          PACKAGE_FORMAT: ${{ matrix.package-format }}
+          INSTALL_TEST_COMMAND: ${{ inputs.verify-command || matrix.verify-command }}
         run: |
           set -euxo pipefail
           ls -l package
-          dpkg-deb --info package/*.deb
-          apt-get update
-          apt-get install -y ./package/*.deb
+          case "${PACKAGE_FORMAT}" in
+            deb)
+              dpkg-deb --info package/*.deb
+              apt-get update
+              apt-get install -y ./package/*.deb
+              ;;
+            rpm)
+              rpm -qip package/*.rpm
+              rpm -qpR package/*.rpm
+              # EPEL provides some of the dependencies of the packages built in the Rocky Linux CI images
+              dnf install -y epel-release
+              dnf install -y ./package/*.rpm
+              ;;
+            *)
+              echo "::error::Unsupported package format '${PACKAGE_FORMAT}'"
+              exit 1
+              ;;
+          esac
           bash -euxo pipefail -c "${INSTALL_TEST_COMMAND}"
 
   # Delivers the packages to Nexus, only once every package has been built and verified. The target is either
@@ -208,7 +279,7 @@ jobs:
         uses: ./.github/actions/nexus-upload
         with:
           artifact-name: ${{ github.run_id }}-${{ matrix.name }}
-          package-format: deb
+          package-format: ${{ matrix.package-format }}
           nexus-base: ${{ inputs.deliver-to == 'nexus' && (vars.NEXUS_REPO_URL || 'nexus.ecmwf.int') || (vars.NEXUS_TEST_REPO_URL || 'nexus-test.ecmwf.int') }}
           nexus-repository: ${{ matrix.nexus-repository }}
           nexus-token: ${{ inputs.deliver-to == 'nexus' && secrets.NEXUS_REPO_UPLOAD_TOKEN || inputs.deliver-to == 'nexus-test' && secrets.NEXUS_TEST_REPO_UPLOAD_TOKEN || '' }}

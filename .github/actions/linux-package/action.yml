@@ -322,7 +322,18 @@ runs:
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             f.write(f"overrides_file={overrides_file}\n")
 
+    # Goal: provide the package build tool that CPack needs, which the CI images do not all include.
+
+    - name: Install packaging tools
+      shell: bash -eux {0}
+      run: |
+        cpack_generator='${{ steps.config.outputs.cpack_generator }}'
+        if [ "$cpack_generator" == "RPM" ] && ! command -v rpmbuild; then
+          dnf install -y rpm-build
+        fi
+
     - name: Install pybind11
+      if: ${{ !contains(inputs.cmake_options, '-DENABLE_PYTHON=OFF') }}
       shell: bash -eux {0}
       run: |
         cpack_generator='${{ steps.config.outputs.cpack_generator }}'
