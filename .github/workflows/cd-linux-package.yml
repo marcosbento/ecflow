@@ -1,16 +1,11 @@
 # SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
 # SPDX-License-Identifier: Apache-2.0
 
-name: CD Debian Package
+name: CD Linux Package(s)
 
 on:
   workflow_dispatch:
     inputs:
-
-      action-install-test:
-        description: Run the install test of the action itself (needs a Docker client in the image)
-        type: boolean
-        default: false
 
       verify:
         description: Verify content of ecFlow debian package (installing it and running the binaries)
@@ -34,7 +29,7 @@ permissions:
 #   - install-image: a clean image of the target system, for the job 'install-test'.
 jobs:
 
-  build-debian-package:
+  build-linux-packages:
     name: Build ${{ matrix.name }}
 
     strategy:
@@ -133,12 +128,12 @@ jobs:
   # Installs the package on a clean system, which has none of the build dependencies: the installation and the
   # commands succeed only if the package declares every runtime dependency.
 
-  verify-debian-package:
+  verify-linux-packages:
     if: ${{ inputs.verify }}
 
     name: Verify ${{ matrix.name }}
 
-    needs: build-debian-package
+    needs: build-linux-packages
 
     runs-on: ubuntu-latest
 

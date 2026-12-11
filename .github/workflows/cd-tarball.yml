@@ -117,4 +117,4 @@ jobs:
           cmake -S "${source_dir}" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DENABLE_UI=OFF -DENABLE_PYTHON=OFF -DENABLE_AVISO=OFF -DENABLE_ALL_TESTS=OFF
           cmake --build build -j "$(nproc)"
-          bash -euxo pipefail -c "cd build/ && ${VERIFY_COMMAND}"
+          bash -euxo pipefail -c "cd build/bin/ && ${VERIFY_COMMAND}"
