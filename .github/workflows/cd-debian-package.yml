@@ -1,27 +1,24 @@
 # SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds the Debian packages with the local action .github/actions/linux-package, then installs them on a clean
-# system and runs them. Started manually only; nothing is published outside the workflow artifacts.
-#
-# The inputs of the action are those that the CD workflow of ecmwf/reusable-workflows generates for the builds
-# 'deb-debian-12-server' and 'deb-debian-13-server' of .github/cd-config.yml, except:
-#   - the compilers, since the CI images provide versioned compilers only (e.g. g++-14, no g++);
-#   - dry_run, always 'true' (no Nexus upload);
-#   - install_test, 'false' by default: the step needs a Docker client, which the CI images lack; the job
-#     'install-test' replaces it.
-
-name: CD debian package
+name: CD Debian Package workflow
 
 on:
   workflow_dispatch:
     inputs:
+
       action-install-test:
         description: Run the install test of the action itself (needs a Docker client in the image)
         type: boolean
         default: false
-      install-test-command:
-        description: Commands run after the installation, in the job 'install-test'
+
+      verify:
+        description: Verify content of ecFlow debian package (installing it and running the binaries)
+        type: boolean
+        default: true
+
+      verify-command:
+        description: The command to run during package verification
         type: string
         default: >-
           /usr/bin/ecflow_client --version &&
@@ -37,21 +34,21 @@ permissions:
 #   - install-image: a clean image of the target system, for the job 'install-test'.
 jobs:
 
-  build-package:
+  build-debian-package:
     name: Build ${{ matrix.name }}
 
     strategy:
       fail-fast: false
       matrix: &packages
         include:
-          - name: ecflow-debian-12-server
+          - name: ecflow-debian12-linux-package-server
             build-image: eccr.ecmwf.int/public-ci-images/debian12-gcc12-gfortran12-boost-qt6:latest
             os: debian12-gcc12-gfortran12-boost-qt6
             cc: gcc-12
             cxx: g++-12
             install-image: debian:bookworm-slim
 
-          - name: ecflow-debian-13-server
+          - name: ecflow-debian13-linux-package-server
             build-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
             os: debian13-gcc14-gfortran14-boost-qt6
             cc: gcc-14
@@ -132,10 +129,12 @@ jobs:
   # Installs the package on a clean system, which has none of the build dependencies: the installation and the
   # commands succeed only if the package declares every runtime dependency.
 
-  install-package:
+  verify-debian-package:
+    if: ${{ inputs.verify }}
+
     name: Install ${{ matrix.name }}
 
-    needs: build-package
+    needs: build-debian-package
 
     runs-on: ubuntu-latest
 

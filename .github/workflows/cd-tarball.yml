@@ -1,62 +1,66 @@
 # SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds the source tarball with the local action .github/actions/tarball, then checks that the tarball builds.
-# Started manually only; nothing is published outside the workflow artifacts.
-
-name: CD tarball
+name: CD Source Package workflow
 
 on:
   workflow_dispatch:
     inputs:
-      image:
-        description: Container image of both jobs (it provides CMake, the compilers, Boost, OpenSSL, ...)
-        type: string
-        default: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
+
       ecbuild-version:
         description: The ecbuild tag used to make the tarball
         type: string
         default: '3.16.0'
+
       release-tag:
         description: Release tag to check against the project version (empty, no check)
         type: string
         default: ''
-      cc:
-        description: C compiler of the image
-        type: string
-        default: gcc-14
-      cxx:
-        description: C++ compiler of the image
-        type: string
-        default: g++-14
-      verify-build:
-        description: Build ecFlow from the tarball
+
+      verify:
+        description: Verify content of ecFlow tarball (build from it and run the binaries)
         type: boolean
         default: true
+
+      verify-command:
+        description: The command to run during package verification
+        type: string
+        default: >-
+          ecflow_client --version &&
+          ecflow_server --version
 
 permissions:
   contents: read
 
-# The CI images provide versioned compilers only (e.g. g++-14, no g++)
-env:
-  CC: ${{ inputs.cc }}
-  CXX: ${{ inputs.cxx }}
-
 jobs:
 
-  tarball:
-    name: Build source tarball
+  build-source-package:
+    name: Build source package
+
+    strategy:
+      matrix:
+        include:
+          - name: ecflow-debian13-source-package
+            build-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
+            cc: gcc-14
+            cxx: g++-14
+            install-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
+
     runs-on: ubuntu-latest
+
     container:
-      image: ${{ inputs.image }}
+      image: ${{ inputs.build-image }}
+
     outputs:
       version: ${{ steps.tarball.outputs.version }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
       # The configuration only generates the CPack source configuration: the components that need further
       # libraries (UI, Python) and Aviso are disabled, since they do not change the content of the tarball.
+
       - name: Build source tarball
         id: tarball
         uses: ./.github/actions/tarball
@@ -69,13 +73,18 @@ jobs:
             -DENABLE_PYTHON=OFF
             -DENABLE_AVISO=OFF
 
-  verify:
-    name: Build from source tarball
-    needs: tarball
-    if: ${{ inputs.verify-build }}
+  verify-source-package:
+    if: ${{ inputs.verify }}
+
+    name: Build from source package
+
+    needs: build-tarball-package
+
     runs-on: ubuntu-latest
+
     container:
-      image: ${{ inputs.image }}
+      image: ${{ inputs.install-image }}
+
     steps:
       - name: Download tarball
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -89,6 +98,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.tarball.outputs.version }}
+          VERIFY_COMMAND: ${{ inputs.verify-command }}
         run: |
           set -euxo pipefail
           tar -xzf tarball/*-Source.tar.gz
@@ -96,5 +106,4 @@ jobs:
           cmake -S "${source_dir}" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DENABLE_UI=OFF -DENABLE_PYTHON=OFF -DENABLE_AVISO=OFF -DENABLE_ALL_TESTS=OFF
           cmake --build build -j "$(nproc)"
-          ./build/bin/ecflow_client --version
-          ./build/bin/ecflow_server --version
+          bash -euxo pipefail -c "cd build/ && ${VERIFY_COMMAND}"

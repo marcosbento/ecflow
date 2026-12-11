@@ -1,12 +1,10 @@
 # SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
 # SPDX-License-Identifier: Apache-2.0
-#
-# Local copy of cd-actions/system-package/action.yml of ecmwf/reusable-workflows, branch update-cd-actions,
-# commit b5be4e6, unchanged apart from this header. It is the starting point of the adoption of the action
-# for the native Linux packages, DEB and RPM (first used by ../../workflows/cd-debian-package.yml).
 
-name: System Package Builder
-description: Build DEB/RPM system packages using CMake/CPack
+name: CD Linux Package action
+
+description: |
+  Build linux packages (DEB/RPM), using CMake/CPack
 
 inputs:
   name:
@@ -453,131 +451,131 @@ runs:
         fi
         echo "Package built successfully: ${{ steps.build.outputs.package_path }}"
 
-    - name: Determine Docker image for install test
-      id: docker-image
-      if: ${{ inputs.install_test == 'true' }}
-      shell: python3 {0}
-      run: |
-        import os
-
-        os_id = '${{ inputs.os }}'
-
-        # Map OS names that differ from their Docker Hub image name.
-        image_name_map = {
-            'rocky': 'rockylinux/rockylinux',
-        }
-
-        # Parse "<name>-<version>" from the os input.
-        name, _, version = os_id.partition('-')
-        image_name = image_name_map.get(name, name)
-        is_library = '/' not in image_name
-        docker_ref = f"{image_name}:{version}" if version else image_name
-
-        docker_image = "${{ inputs.install_test_os_image }}" if "${{ inputs.install_test_os_image }}" else f"eccr.ecmwf.int/docker-hub-proxy/{'library/' if is_library else ''}{docker_ref}"
-
-        if docker_image:
-            print(f"Mapped OS '{os_id}' to Docker image '{docker_image}'")
-        else:
-            print(f"::warning::No Docker image mapping for OS '{os_id}', skipping install test")
-
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-            f.write(f"docker_image={docker_image}\n")
-
-    - name: Test package installation in Docker
-      if: ${{ inputs.install_test == 'true' && steps.docker-image.outputs.docker_image != '' }}
-      shell: bash
-      run: |
-        set -euo pipefail
-
-        package_path="${{ steps.build.outputs.package_path }}"
-        package_name="$(basename "$package_path")"
-        docker_image="${{ steps.docker-image.outputs.docker_image }}"
-        cpack_generator="${{ steps.config.outputs.cpack_generator }}"
-        os_id="${{ inputs.os }}"
-        install_test_command="${{ inputs.install_test_command }}"
-
-        echo "Testing package installation in Docker container"
-        echo "  Image: $docker_image"
-        echo "  Package: $package_name"
-        if [ -n "$install_test_command" ]; then
-          echo "  Post-install command: $install_test_command"
-        fi
-
-        if [ "$cpack_generator" == "DEB" ]; then
-          install_cmd="apt-get update && apt-get install -y /tmp/$package_name"
-        elif [ "$cpack_generator" == "RPM" ]; then
-          case "$os_id" in
-            rocky-*)
-              install_cmd="dnf -y install epel-release && dnf install -y /tmp/$package_name"
-              ;;
-            *)
-              install_cmd="dnf install -y /tmp/$package_name"
-              ;;
-          esac
-        else
-          echo "::error::Unsupported cpack_generator for install test: $cpack_generator"
-          exit 1
-        fi
-
-        if [ -n "$install_test_command" ]; then
-          install_cmd="$install_cmd && $install_test_command"
-        fi
-
-        docker run --rm -i "$docker_image" sh -xc "cat > /tmp/$package_name && $install_cmd" < "$package_path"
-
-        echo "Package installation test passed"
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-      with:
-        name: ${{ github.run_id }}-${{ inputs.name }}
-        path: ${{ steps.build.outputs.package_path }}
-        if-no-files-found: error
-        retention-days: 90
-
-    - name: Upload to Nexus
-      if: ${{ inputs.dry_run != 'true' }}
-      shell: bash
-      env:
-        NEXUS_BASE: ${{ inputs.nexus_base }}
-        NEXUS_REPOSITORY: ${{ inputs.nexus_repository }}
-      run: |
-        token="${{ inputs.nexus_token }}"
-        url=""
-
-        if [ -n "$NEXUS_BASE" ] && [ -n "$NEXUS_REPOSITORY" ]; then
-          base="$NEXUS_BASE"
-          while [ "${base%/}" != "$base" ]; do base="${base%/}"; done
-          case "$base" in
-            *://*) ;;
-            *) base="https://$base" ;;
-          esac
-          case "${base#*://}" in
-            */*) ;;
-            *) base="$base/repository" ;;
-          esac
-          url="$base/$NEXUS_REPOSITORY"
-        fi
-
-        if [ -z "$token" ] || [ -z "$url" ]; then
-          echo "::warning::No Nexus token or repository configured, skipping upload"
-          exit 0
-        fi
-
-        package_path="${{ steps.build.outputs.package_path }}"
-
-        if [ "${{ steps.config.outputs.upload_method }}" == "multipart" ]; then
-          response=$(curl -w "%{http_code}" --user "$token" -H "Content-Type: multipart/form-data" --data-binary "@${package_path}" "$url")
-        elif [ "${{ steps.config.outputs.upload_method }}" == "put" ]; then
-          file_name=$(basename "$package_path")
-          response=$(curl -w "%{http_code}" --user "$token" --upload-file "${package_path}" "${url}/${file_name}")
-        fi
-
-        status=$(echo "$response" | tail -c 4)
-        if [ "$status" -eq 201 ] || [ "$status" -eq 200 ]; then
-          echo "Successfully uploaded!"
-        else
-          echo "$status: Upload failed"
-          echo "Response: ${response%???}"
-          exit 1
-        fi
+#    - name: Determine Docker image for install test
+#      id: docker-image
+#      if: ${{ inputs.install_test == 'true' }}
+#      shell: python3 {0}
+#      run: |
+#        import os
+#
+#        os_id = '${{ inputs.os }}'
+#
+#        # Map OS names that differ from their Docker Hub image name.
+#        image_name_map = {
+#            'rocky': 'rockylinux/rockylinux',
+#        }
+#
+#        # Parse "<name>-<version>" from the os input.
+#        name, _, version = os_id.partition('-')
+#        image_name = image_name_map.get(name, name)
+#        is_library = '/' not in image_name
+#        docker_ref = f"{image_name}:{version}" if version else image_name
+#
+#        docker_image = "${{ inputs.install_test_os_image }}" if "${{ inputs.install_test_os_image }}" else f"eccr.ecmwf.int/docker-hub-proxy/{'library/' if is_library else ''}{docker_ref}"
+#
+#        if docker_image:
+#            print(f"Mapped OS '{os_id}' to Docker image '{docker_image}'")
+#        else:
+#            print(f"::warning::No Docker image mapping for OS '{os_id}', skipping install test")
+#
+#        with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+#            f.write(f"docker_image={docker_image}\n")
+#
+#    - name: Test package installation in Docker
+#      if: ${{ inputs.install_test == 'true' && steps.docker-image.outputs.docker_image != '' }}
+#      shell: bash
+#      run: |
+#        set -euo pipefail
+#
+#        package_path="${{ steps.build.outputs.package_path }}"
+#        package_name="$(basename "$package_path")"
+#        docker_image="${{ steps.docker-image.outputs.docker_image }}"
+#        cpack_generator="${{ steps.config.outputs.cpack_generator }}"
+#        os_id="${{ inputs.os }}"
+#        install_test_command="${{ inputs.install_test_command }}"
+#
+#        echo "Testing package installation in Docker container"
+#        echo "  Image: $docker_image"
+#        echo "  Package: $package_name"
+#        if [ -n "$install_test_command" ]; then
+#          echo "  Post-install command: $install_test_command"
+#        fi
+#
+#        if [ "$cpack_generator" == "DEB" ]; then
+#          install_cmd="apt-get update && apt-get install -y /tmp/$package_name"
+#        elif [ "$cpack_generator" == "RPM" ]; then
+#          case "$os_id" in
+#            rocky-*)
+#              install_cmd="dnf -y install epel-release && dnf install -y /tmp/$package_name"
+#              ;;
+#            *)
+#              install_cmd="dnf install -y /tmp/$package_name"
+#              ;;
+#          esac
+#        else
+#          echo "::error::Unsupported cpack_generator for install test: $cpack_generator"
+#          exit 1
+#        fi
+#
+#        if [ -n "$install_test_command" ]; then
+#          install_cmd="$install_cmd && $install_test_command"
+#        fi
+#
+#        docker run --rm -i "$docker_image" sh -xc "cat > /tmp/$package_name && $install_cmd" < "$package_path"
+#
+#        echo "Package installation test passed"
+#
+#    - name: Upload artifact
+#      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+#      with:
+#        name: ${{ github.run_id }}-${{ inputs.name }}
+#        path: ${{ steps.build.outputs.package_path }}
+#        if-no-files-found: error
+#        retention-days: 90
+#
+#    - name: Upload to Nexus
+#      if: ${{ inputs.dry_run != 'true' }}
+#      shell: bash
+#      env:
+#        NEXUS_BASE: ${{ inputs.nexus_base }}
+#        NEXUS_REPOSITORY: ${{ inputs.nexus_repository }}
+#      run: |
+#        token="${{ inputs.nexus_token }}"
+#        url=""
+#
+#        if [ -n "$NEXUS_BASE" ] && [ -n "$NEXUS_REPOSITORY" ]; then
+#          base="$NEXUS_BASE"
+#          while [ "${base%/}" != "$base" ]; do base="${base%/}"; done
+#          case "$base" in
+#            *://*) ;;
+#            *) base="https://$base" ;;
+#          esac
+#          case "${base#*://}" in
+#            */*) ;;
+#            *) base="$base/repository" ;;
+#          esac
+#          url="$base/$NEXUS_REPOSITORY"
+#        fi
+#
+#        if [ -z "$token" ] || [ -z "$url" ]; then
+#          echo "::warning::No Nexus token or repository configured, skipping upload"
+#          exit 0
+#        fi
+#
+#        package_path="${{ steps.build.outputs.package_path }}"
+#
+#        if [ "${{ steps.config.outputs.upload_method }}" == "multipart" ]; then
+#          response=$(curl -w "%{http_code}" --user "$token" -H "Content-Type: multipart/form-data" --data-binary "@${package_path}" "$url")
+#        elif [ "${{ steps.config.outputs.upload_method }}" == "put" ]; then
+#          file_name=$(basename "$package_path")
+#          response=$(curl -w "%{http_code}" --user "$token" --upload-file "${package_path}" "${url}/${file_name}")
+#        fi
+#
+#        status=$(echo "$response" | tail -c 4)
+#        if [ "$status" -eq 201 ] || [ "$status" -eq 200 ]; then
+#          echo "Successfully uploaded!"
+#        else
+#          echo "$status: Upload failed"
+#          echo "Response: ${response%???}"
+#          exit 1
+#        fi
