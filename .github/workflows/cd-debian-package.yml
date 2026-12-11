@@ -132,7 +132,7 @@ jobs:
   verify-debian-package:
     if: ${{ inputs.verify }}
 
-    name: Install ${{ matrix.name }}
+    name: Verify ${{ matrix.name }}
 
     needs: build-debian-package
 

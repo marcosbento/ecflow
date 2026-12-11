@@ -35,7 +35,7 @@ permissions:
 jobs:
 
   build-source-package:
-    name: Build source package
+    name: Build ${{ matrix.name }}
 
     strategy:
       matrix: &environments
@@ -76,7 +76,7 @@ jobs:
   verify-source-package:
     if: ${{ inputs.verify }}
 
-    name: Build from source package
+    name: Verify ${{ matrix.name }}
 
     needs: build-source-package
 
