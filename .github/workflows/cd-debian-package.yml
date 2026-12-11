@@ -39,7 +39,7 @@ jobs:
 
     strategy:
       fail-fast: false
-      matrix: &packages
+      matrix: &environments
         include:
           - name: ecflow-debian12-linux-package-server
             build-image: eccr.ecmwf.int/public-ci-images/debian12-gcc12-gfortran12-boost-qt6:latest
@@ -143,7 +143,7 @@ jobs:
 
     strategy:
       fail-fast: false
-      matrix: *packages # this is the same matrix as the build job
+      matrix: *environments # this is the same matrix as the build job
 
     steps:
       - name: Download package
@@ -155,7 +155,7 @@ jobs:
       - name: Install package and run it
         shell: bash
         env:
-          INSTALL_TEST_COMMAND: ${{ inputs.install-test-command }}
+          INSTALL_TEST_COMMAND: ${{ inputs.verify-command }}
         run: |
           set -euxo pipefail
           ls -l package

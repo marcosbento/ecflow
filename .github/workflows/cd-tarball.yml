@@ -38,7 +38,7 @@ jobs:
     name: Build source package
 
     strategy:
-      matrix:
+      matrix: &environments
         include:
           - name: ecflow-debian13-source-package
             build-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
 
     container:
-      image: ${{ inputs.build-image }}
+      image: ${{ matrix.build-image }}
 
     outputs:
       version: ${{ steps.tarball.outputs.version }}
@@ -78,12 +78,15 @@ jobs:
 
     name: Build from source package
 
-    needs: build-tarball-package
+    needs: build-source-package
+
+    strategy:
+      matrix: *environments
 
     runs-on: ubuntu-latest
 
     container:
-      image: ${{ inputs.install-image }}
+      image: ${{ matrix.install-image }}
 
     steps:
       - name: Download tarball
@@ -97,7 +100,7 @@ jobs:
       - name: Configure, build and run
         shell: bash
         env:
-          VERSION: ${{ needs.tarball.outputs.version }}
+          VERSION: ${{ needs.build-source-package.outputs.version }}
           VERIFY_COMMAND: ${{ inputs.verify-command }}
         run: |
           set -euxo pipefail
