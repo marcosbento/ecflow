@@ -42,18 +42,22 @@ jobs:
       matrix: &environments
         include:
           - name: ecflow-debian12-linux-package-server
+            # The build-image for Debian 12, used to build + package .deb
             build-image: eccr.ecmwf.int/public-ci-images/debian12-gcc12-gfortran12-boost-qt6:latest
-            os: debian12-gcc12-gfortran12-boost-qt6
-            cc: gcc-12
-            cxx: g++-12
-            install-image: debian:bookworm-slim
+            build-os: debian-12
+            build-cc: gcc-12
+            build-cxx: g++-12
+            # The verify-image for Debian 12, used to test the installation of the .deb package
+            verify-image: debian:bookworm-slim
 
           - name: ecflow-debian13-linux-package-server
+            # The build-image for Debian 13, used to build + package .deb
             build-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
-            os: debian13-gcc14-gfortran14-boost-qt6
-            cc: gcc-14
-            cxx: g++-14
-            install-image: debian:trixie-slim
+            build-os: debian-13
+            build-cc: gcc-14
+            build-cxx: g++-14
+            # The verify-image for Debian 13, used to test the installation of the .deb package
+            verify-image: debian:trixie-slim
 
     runs-on: ubuntu-latest
 
@@ -64,13 +68,13 @@ jobs:
         - '/var/run/docker.sock:/var/run/docker.sock'
 
     steps:
-      - name: Checkout`
+      - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 50
           fetch-tags: true
 
-      - name: Build Debian package
+      - name: Build ${{ matrix.build-os }} package
         uses: ./.github/actions/linux-package
         with:
           name: ${{ matrix.name }}
@@ -93,7 +97,7 @@ jobs:
           deb_section: ''
           deb_priority: optional
           rpm_group: ''
-          os: ${{ matrix.os }}
+          os: ${{ matrix.build-os }}
           dependencies: ecmwf/ecbuild
           dependency_branch: develop
           cmake_options: |-
@@ -119,8 +123,8 @@ jobs:
           self_build: 'true'
           toolchain_file: ''
           parallelism_factor: '8'
-          compiler_cc: ${{ matrix.cc }}
-          compiler_cxx: ${{ matrix.cxx }}
+          compiler_cc: ${{ matrix.build-cc }}
+          compiler_cxx: ${{ matrix.build-cxx }}
           compiler_fc: gfortran
           cache_suffix: ''
           save_cache: 'true'
@@ -139,7 +143,7 @@ jobs:
     runs-on: ubuntu-latest
 
     container:
-      image: ${{ matrix.install-image }}
+      image: ${{ matrix.verify-image }}
 
     strategy:
       fail-fast: false

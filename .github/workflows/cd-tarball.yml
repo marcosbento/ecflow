@@ -41,10 +41,14 @@ jobs:
       matrix: &environments
         include:
           - name: ecflow-debian13-source-package
-            build-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
-            cc: gcc-14
-            cxx: g++-14
-            install-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
+            # The build-image is Debian 12, used to build + package the source tarball.
+            build-image: eccr.ecmwf.int/public-ci-images/debian12-gcc12-gfortran12-boost-qt6:latest
+            build-cc: gcc-12
+            build-cxx: g++-12
+            # The verify-image is Debian 13, used to build from the tarball and test the binaries.
+            verify-image: eccr.ecmwf.int/public-ci-images/debian13-gcc14-gfortran14-boost-qt6:latest
+            verify-cc: gcc-14
+            verify-cxx: g++-14
 
     runs-on: ubuntu-latest
 
@@ -68,8 +72,8 @@ jobs:
           ecbuild-version: ${{ inputs.ecbuild-version }}
           release-tag: ${{ inputs.release-tag }}
           artifact-name: ecflow-source-tarball
-          cc: ${{ matrix.cc }}
-          cxx: ${{ matrix.cxx }}
+          cc: ${{ matrix.build-cc }}
+          cxx: ${{ matrix.build-cxx }}
           cmake-options: |
             -DENABLE_UI=OFF
             -DENABLE_PYTHON=OFF
@@ -88,7 +92,7 @@ jobs:
     runs-on: ubuntu-latest
 
     container:
-      image: ${{ matrix.install-image }}
+      image: ${{ matrix.verify-image }}
 
     steps:
       - name: Download tarball
@@ -104,6 +108,8 @@ jobs:
         env:
           VERSION: ${{ needs.build-source-package.outputs.version }}
           VERIFY_COMMAND: ${{ inputs.verify-command }}
+          CC: ${{ matrix.verify-cc }}
+          CXX: ${{ matrix.verify-cxx }}
         run: |
           set -euxo pipefail
           tar -xzf tarball/*-Source.tar.gz
