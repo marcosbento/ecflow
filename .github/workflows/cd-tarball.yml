@@ -68,6 +68,8 @@ jobs:
           ecbuild-version: ${{ inputs.ecbuild-version }}
           release-tag: ${{ inputs.release-tag }}
           artifact-name: ecflow-source-tarball
+          cc: ${{ matrix.cc }}
+          cxx: ${{ matrix.cxx }}
           cmake-options: |
             -DENABLE_UI=OFF
             -DENABLE_PYTHON=OFF
