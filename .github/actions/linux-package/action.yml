@@ -159,15 +159,6 @@ inputs:
   gh_pat:
     description: 'GitHub PAT for repo access'
     required: false
-  nexus_token:
-    description: 'Nexus credential (user:token)'
-    required: false
-  nexus_base:
-    description: 'Nexus host (e.g., nexus.ecmwf.int)'
-    required: false
-  nexus_repository:
-    description: 'Nexus repository path (e.g., private-debian-bookworm-stable)'
-    required: false
 
 outputs:
   package_path:
@@ -188,11 +179,9 @@ runs:
         case "$os" in
           debian*|ubuntu*)
             echo "cpack_generator=DEB" >> "$GITHUB_OUTPUT"
-            echo "upload_method=multipart" >> "$GITHUB_OUTPUT"
             ;;
           rocky*|fedora*)
             echo "cpack_generator=RPM" >> "$GITHUB_OUTPUT"
-            echo "upload_method=put" >> "$GITHUB_OUTPUT"
             ;;
           *)
             echo "::error::Unsupported OS: $os"
@@ -458,50 +447,3 @@ runs:
         path: ${{ steps.build.outputs.package_path }}
         if-no-files-found: error
         retention-days: 90
-
-#    - name: Upload to Nexus
-#      if: ${{ inputs.dry_run != 'true' }}
-#      shell: bash
-#      env:
-#        NEXUS_BASE: ${{ inputs.nexus_base }}
-#        NEXUS_REPOSITORY: ${{ inputs.nexus_repository }}
-#      run: |
-#        token="${{ inputs.nexus_token }}"
-#        url=""
-#
-#        if [ -n "$NEXUS_BASE" ] && [ -n "$NEXUS_REPOSITORY" ]; then
-#          base="$NEXUS_BASE"
-#          while [ "${base%/}" != "$base" ]; do base="${base%/}"; done
-#          case "$base" in
-#            *://*) ;;
-#            *) base="https://$base" ;;
-#          esac
-#          case "${base#*://}" in
-#            */*) ;;
-#            *) base="$base/repository" ;;
-#          esac
-#          url="$base/$NEXUS_REPOSITORY"
-#        fi
-#
-#        if [ -z "$token" ] || [ -z "$url" ]; then
-#          echo "::warning::No Nexus token or repository configured, skipping upload"
-#          exit 0
-#        fi
-#
-#        package_path="${{ steps.build.outputs.package_path }}"
-#
-#        if [ "${{ steps.config.outputs.upload_method }}" == "multipart" ]; then
-#          response=$(curl -w "%{http_code}" --user "$token" -H "Content-Type: multipart/form-data" --data-binary "@${package_path}" "$url")
-#        elif [ "${{ steps.config.outputs.upload_method }}" == "put" ]; then
-#          file_name=$(basename "$package_path")
-#          response=$(curl -w "%{http_code}" --user "$token" --upload-file "${package_path}" "${url}/${file_name}")
-#        fi
-#
-#        status=$(echo "$response" | tail -c 4)
-#        if [ "$status" -eq 201 ] || [ "$status" -eq 200 ]; then
-#          echo "Successfully uploaded!"
-#        else
-#          echo "$status: Upload failed"
-#          echo "Response: ${response%???}"
-#          exit 1
-#        fi
