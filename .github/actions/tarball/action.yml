@@ -1,0 +1,196 @@
+# SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
+# SPDX-License-Identifier: Apache-2.0
+
+name: Source tarball
+
+description: |
+  Build the CPack source tarball of the checked-out project, check it, and keep it as a workflow artifact.
+
+  The action runs in the job's environment: the job container (or runner) must provide git, CMake, a C++
+  compiler and the libraries the configuration of the project requires (e.g. Boost, OpenSSL). The
+  configuration is only needed to generate the CPack source configuration; nothing is compiled.
+
+  The action never publishes the tarball anywhere else than as a workflow artifact.
+
+inputs:
+  source-dir:
+    description: Directory of the checked-out project.
+    required: false
+    default: '.'
+  ecbuild-version:
+    description: |
+      The ecbuild tag to use. The tarball embeds the ecbuild macros, so the version is pinned for the
+      tarball to be reproducible.
+    required: false
+    default: '3.16.0'
+  cmake-options:
+    description: |
+      CMake options, one per line. Each line is passed as one argument, verbatim: no shell expansion, no
+      quote removal, and spaces are allowed in values.
+    required: false
+    default: ''
+  release-tag:
+    description: |
+      The release tag, when building for a release (e.g. 5.20.0, v5.20.0 or 5.20.0-rc1). When given, the
+      action fails unless its X.Y.Z part equals the version of the project. Empty: no check.
+    required: false
+    default: ''
+  artifact-name:
+    description: Name of the workflow artifact holding the tarball.
+    required: false
+    default: 'source-tarball'
+  retention-days:
+    description: Retention of the workflow artifact, in days.
+    required: false
+    default: '90'
+
+outputs:
+  tarball-path:
+    description: Path to the generated tarball.
+    value: ${{ steps.package.outputs.tarball-path }}
+  version:
+    description: The version of the project, as declared by project() in CMakeLists.txt.
+    value: ${{ steps.version.outputs.version }}
+
+runs:
+
+  using: composite
+
+  steps:
+
+    # Goal: read the version of the project, the single source of the version of the tarball.
+
+    - name: Read project version
+      id: version
+      shell: bash
+      env:
+        SOURCE_DIR: ${{ inputs.source-dir }}
+      run: |
+        set -euo pipefail
+        version=$(sed -nE 's/^[[:space:]]*project[[:space:]]*\(.*VERSION[[:space:]]+([0-9]+(\.[0-9]+)*).*/\1/p' \
+                    "${SOURCE_DIR}/CMakeLists.txt" | head -n 1)
+        if [ -z "${version}" ]; then
+          echo "::error::No 'project(... VERSION x.y.z ...)' found in ${SOURCE_DIR}/CMakeLists.txt"
+          exit 1
+        fi
+        echo "Project version: ${version}"
+        echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+    # Goal: refuse to build a release tarball whose version differs from the release tag.
+
+    - name: Check release tag against project version
+      if: ${{ inputs.release-tag != '' }}
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.release-tag }}
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        if [[ ! "${RELEASE_TAG}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)(-.+)?$ ]]; then
+          echo "::error::Release tag '${RELEASE_TAG}' is not of the form [v]X.Y.Z[-suffix]"
+          exit 1
+        fi
+        tag_version="${BASH_REMATCH[1]}"
+        if [ "${tag_version}" != "${VERSION}" ]; then
+          echo "::error::Release tag '${RELEASE_TAG}' (${tag_version}) differs from the project version ${VERSION}"
+          exit 1
+        fi
+        echo "Release tag '${RELEASE_TAG}' matches the project version ${VERSION}"
+
+    # Goal: provide the pinned ecbuild.
+
+    - name: Provision ecbuild
+      shell: bash
+      env:
+        ECBUILD_VERSION: ${{ inputs.ecbuild-version }}
+        ECBUILD_DIR: ${{ runner.temp }}/ecbuild
+      run: |
+        set -euo pipefail
+        git clone --quiet --depth 1 --branch "${ECBUILD_VERSION}" https://github.com/ecmwf/ecbuild.git "${ECBUILD_DIR}"
+        echo "${ECBUILD_DIR}/bin" >> "${GITHUB_PATH}"
+        echo "ecbuild ${ECBUILD_VERSION} installed in ${ECBUILD_DIR}"
+
+    # Goal: generate the CPack source configuration.
+    # How: configure in a build directory outside the source tree, so that it cannot end up in the tarball.
+
+    - name: Configure
+      shell: bash
+      env:
+        SOURCE_DIR: ${{ inputs.source-dir }}
+        BUILD_DIR: ${{ runner.temp }}/tarball-build
+        CMAKE_OPTIONS: ${{ inputs.cmake-options }}
+      run: |
+        set -euo pipefail
+        options=()
+        while IFS= read -r line; do
+          [ -n "${line//[[:space:]]/}" ] && options+=("${line}")
+        done <<< "${CMAKE_OPTIONS}"
+        echo "CMake options (${#options[@]}):"
+        for o in "${options[@]+"${options[@]}"}"; do echo "  [${o}]"; done
+        abs_source_dir=$(cd "${SOURCE_DIR}" && pwd)
+        mkdir -p "${BUILD_DIR}"
+        cd "${BUILD_DIR}"
+        ecbuild "${options[@]+"${options[@]}"}" "${abs_source_dir}"
+
+    # Goal: build the source tarball.
+    # How: run CPack with the source configuration, which works with any CMake generator.
+
+    - name: Build source package
+      id: package
+      shell: bash
+      env:
+        BUILD_DIR: ${{ runner.temp }}/tarball-build
+      run: |
+        set -euo pipefail
+        cd "${BUILD_DIR}"
+        cpack --config CPackSourceConfig.cmake
+        mapfile -t tarballs < <(find "${BUILD_DIR}" -maxdepth 1 -name '*-Source.tar.gz' -type f)
+        if [ "${#tarballs[@]}" -ne 1 ]; then
+          echo "::error::Expected exactly one *-Source.tar.gz in ${BUILD_DIR}, found ${#tarballs[@]}"
+          exit 1
+        fi
+        echo "tarball-path=${tarballs[0]}" >> "${GITHUB_OUTPUT}"
+        echo "Tarball: ${tarballs[0]} ($(du -h "${tarballs[0]}" | cut -f1))"
+
+    # Goal: check the content of the tarball.
+    # How: a single top-level directory named after the project and its version, holding CMakeLists.txt,
+    #      and no version-control or build directory.
+
+    - name: Check tarball content
+      shell: bash
+      env:
+        TARBALL: ${{ steps.package.outputs.tarball-path }}
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        tar -tzf "${TARBALL}" > "${RUNNER_TEMP}/tarball-content.txt"
+        mapfile -t tops < <(cut -d/ -f1 "${RUNNER_TEMP}/tarball-content.txt" | sort -u)
+        if [ "${#tops[@]}" -ne 1 ]; then
+          echo "::error::Expected one top-level directory, found: ${tops[*]}"
+          exit 1
+        fi
+        top="${tops[0]}"
+        case "${top}" in
+          *-"${VERSION}"-Source) ;;
+          *) echo "::error::Top-level directory '${top}' does not carry the version ${VERSION}"; exit 1 ;;
+        esac
+        if ! grep -qx "${top}/CMakeLists.txt" "${RUNNER_TEMP}/tarball-content.txt"; then
+          echo "::error::${top}/CMakeLists.txt is missing"
+          exit 1
+        fi
+        if grep -qE "^${top}/(.*/)?(\.git|build|\.deploy)/" "${RUNNER_TEMP}/tarball-content.txt"; then
+          echo "::error::The tarball holds version-control or build directories:"
+          grep -E "^${top}/(.*/)?(\.git|build|\.deploy)/" "${RUNNER_TEMP}/tarball-content.txt" | head -n 20
+          exit 1
+        fi
+        echo "Tarball content OK: ${top}, $(wc -l < "${RUNNER_TEMP}/tarball-content.txt") entries"
+
+    # Goal: keep the tarball for later jobs (verification, release) and for download.
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.package.outputs.tarball-path }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
