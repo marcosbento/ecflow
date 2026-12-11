@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2009- European Centre for Medium-Range Weather Forecasts (ECMWF)
+# SPDX-License-Identifier: Apache-2.0
+
+name: Upload to Nexus action
+
+description: |
+  Upload the packages of a workflow artifact (DEB or RPM) to a Nexus repository.
+
+  The upload is the step "Upload to Nexus" of cd-actions/system-package of ecmwf/reusable-workflows (branch
+  update-cd-actions, commit b5be4e6), taken out of the build: a build action only produces the artifact, and
+  this action distributes it, once every build and test of the run has succeeded.
+
+inputs:
+
+  artifact-name:
+    description: Name of the workflow artifact holding the packages (e.g. <run_id>-<name>)
+    required: true
+
+  package-format:
+    description: Format of the packages, 'deb' (multipart POST) or 'rpm' (PUT)
+    required: true
+
+  nexus-base:
+    description: Nexus host (e.g. nexus.ecmwf.int), or its base URL
+    required: true
+
+  nexus-repository:
+    description: Nexus repository path (e.g. private-debian-bookworm-stable)
+    required: true
+
+  nexus-token:
+    description: Nexus credential (user:token)
+    required: true
+
+  dry-run:
+    description: Only list what would be uploaded, without contacting Nexus ('true' or 'false')
+    required: false
+    default: 'true'
+
+runs:
+
+  using: composite
+
+  steps:
+
+    # Goal: retrieve the packages produced by the build.
+
+    - name: Download packages
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/nexus-upload
+
+    # Goal: upload every package of the artifact to the Nexus repository.
+
+    - name: Upload to Nexus
+      shell: bash
+      env:
+        PACKAGE_DIR: ${{ runner.temp }}/nexus-upload
+        PACKAGE_FORMAT: ${{ inputs.package-format }}
+        NEXUS_BASE: ${{ inputs.nexus-base }}
+        NEXUS_REPOSITORY: ${{ inputs.nexus-repository }}
+        NEXUS_TOKEN: ${{ inputs.nexus-token }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        set -euo pipefail
+
+        case "${PACKAGE_FORMAT}" in
+          deb) upload_method=multipart ;;
+          rpm) upload_method=put ;;
+          *)
+            echo "::error::Unsupported package format '${PACKAGE_FORMAT}' (expected deb or rpm)"
+            exit 1
+            ;;
+        esac
+
+        base="${NEXUS_BASE}"
+        while [ "${base%/}" != "${base}" ]; do base="${base%/}"; done
+        case "${base}" in
+          *://*) ;;
+          *) base="https://${base}" ;;
+        esac
+        case "${base#*://}" in
+          */*) ;;
+          *) base="${base}/repository" ;;
+        esac
+        url="${base}/${NEXUS_REPOSITORY}"
+
+        if [ "${DRY_RUN}" != "true" ] && [ -z "${NEXUS_TOKEN}" ]; then
+          echo "::error::No Nexus token given, cannot upload to ${url}"
+          exit 1
+        fi
+
+        shopt -s nullglob
+        packages=("${PACKAGE_DIR}"/*."${PACKAGE_FORMAT}")
+        if [ "${#packages[@]}" -eq 0 ]; then
+          echo "::error::No .${PACKAGE_FORMAT} package found in artifact"
+          exit 1
+        fi
+
+        for package_path in "${packages[@]}"; do
+          if [ "${DRY_RUN}" == "true" ]; then
+            echo "Dry run: would upload $(basename "${package_path}") to ${url} (${upload_method})"
+            continue
+          fi
+
+          if [ "${upload_method}" == "multipart" ]; then
+            response=$(curl -sS -w "%{http_code}" --user "${NEXUS_TOKEN}" -H "Content-Type: multipart/form-data" \
+                            --data-binary "@${package_path}" "${url}")
+          else
+            response=$(curl -sS -w "%{http_code}" --user "${NEXUS_TOKEN}" \
+                            --upload-file "${package_path}" "${url}/$(basename "${package_path}")")
+          fi
+
+          status=$(echo "${response}" | tail -c 4)
+          if [ "${status}" -eq 201 ] || [ "${status}" -eq 200 ]; then
+            echo "Successfully uploaded $(basename "${package_path}")"
+          else
+            echo "::error::${status}: Upload of $(basename "${package_path}") failed"
+            echo "Response: ${response%???}"
+            exit 1
+          fi
+        done

@@ -20,6 +20,15 @@ on:
           /usr/bin/ecflow_server --version &&
           python3 -c 'import ecflow; d = ecflow.Defs(); d.add_suite("s").add_task("t"); print(d)'
 
+      deliver-to:
+        description: Delivery of the verified packages (dry-run only lists what would be uploaded)
+        type: choice
+        options:
+          - dry-run
+          - nexus-test
+          - nexus
+        default: dry-run
+
 permissions:
   contents: read
 
@@ -44,6 +53,8 @@ jobs:
             build-cxx: g++-12
             # The verify-image for Debian 12, used to test the installation of the .deb package
             verify-image: debian:bookworm-slim
+            # The Nexus repository of the Debian 12 packages
+            nexus-repository: private-debian-bookworm-stable
 
           - name: ecflow-debian13-linux-package-server
             # The build-image for Debian 13, used to build + package .deb
@@ -53,6 +64,8 @@ jobs:
             build-cxx: g++-14
             # The verify-image for Debian 13, used to test the installation of the .deb package
             verify-image: debian:trixie-slim
+            # The Nexus repository of the Debian 13 packages
+            nexus-repository: private-debian-trixie-stable
 
     runs-on: ubuntu-latest
 
@@ -170,3 +183,33 @@ jobs:
           apt-get update
           apt-get install -y ./package/*.deb
           bash -euxo pipefail -c "${INSTALL_TEST_COMMAND}"
+
+  # Delivers the packages to Nexus, only once every package has been built and verified. The target is either
+  # the test or the production Nexus; dry-run (the default) lists the uploads without contacting Nexus.
+
+  deliver-linux-packages:
+    name: Deliver ${{ matrix.name }} (${{ inputs.deliver-to }})
+
+    needs: verify-linux-packages
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix: *environments # this is the same matrix as the build job
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/actions
+
+      - name: Upload ${{ matrix.name }} to Nexus
+        uses: ./.github/actions/nexus-upload
+        with:
+          artifact-name: ${{ github.run_id }}-${{ matrix.name }}
+          package-format: deb
+          nexus-base: ${{ inputs.deliver-to == 'nexus' && (vars.NEXUS_REPO_URL || 'nexus.ecmwf.int') || (vars.NEXUS_TEST_REPO_URL || 'nexus-test.ecmwf.int') }}
+          nexus-repository: ${{ matrix.nexus-repository }}
+          nexus-token: ${{ inputs.deliver-to == 'nexus' && secrets.NEXUS_REPO_UPLOAD_TOKEN || inputs.deliver-to == 'nexus-test' && secrets.NEXUS_TEST_REPO_UPLOAD_TOKEN || '' }}
+          dry-run: ${{ inputs.deliver-to == 'dry-run' }}
