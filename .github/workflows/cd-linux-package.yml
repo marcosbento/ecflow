@@ -104,12 +104,11 @@ jobs:
             build-os: rocky-8.10
             build-cc: gcc
             build-cxx: g++
+            # The image provides the system Boost (1.66) and OpenSSL under /usr, and no BOOST_*/OPENSSL_* variables;
+            # BOOST_ROOT is required, since ecFlow disables the Boost search in the system paths.
             cmake-options: |-
-              -DBOOST_ROOT=${BOOST_ROOT_DIR}
-              -DBOOST_INCLUDEDIR=${BOOST_INCLUDE_DIR}
-              -DBOOST_LIBRARYDIR=${BOOST_LIB_DIR}
+              -DBOOST_ROOT=/usr
               -DBoost_DEBUG=ON
-              -DOPENSSL_ROOT_DIR=${OPENSSL_ROOT_DIR}
               -DENABLE_STATIC_BOOST_LIBS=OFF
               -DENABLE_CONFIG_MODE_BOOST=OFF
               -DENABLE_ALL_TESTS=ON
