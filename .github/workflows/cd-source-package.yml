@@ -103,11 +103,11 @@ jobs:
 
       # The source package embeds the ecbuild macros in cmake/, so no separate ecbuild is installed: the build
       # checks that the source package is self-contained.
-      - name: Configure, build and run
+      - name: Configure, build and install
         shell: bash
         env:
           VERSION: ${{ needs.build-source-package.outputs.version }}
-          VERIFY_COMMAND: ${{ inputs.verify-command }}
+          INSTALL_PREFIX: /opt/local/ecflow
           CC: ${{ matrix.verify-cc }}
           CXX: ${{ matrix.verify-cxx }}
         run: |
@@ -115,6 +115,19 @@ jobs:
           tar -xzf source-package/*-Source.tar.gz
           source_dir=$(find . -maxdepth 1 -type d -name "*-${VERSION}-Source")
           cmake -S "${source_dir}" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
                 -DENABLE_UI=OFF -DENABLE_PYTHON=OFF -DENABLE_AVISO=OFF -DENABLE_ALL_TESTS=OFF
           cmake --build build -j "$(nproc)"
-          bash -euxo pipefail -c "cd build/bin/ && ${VERIFY_COMMAND}"
+          cmake --install build
+
+      # The verification runs the installed binaries, found through PATH, outside the build tree.
+      - name: Run installed binaries
+        shell: bash
+        env:
+          INSTALL_PREFIX: /opt/local/ecflow
+          VERIFY_COMMAND: ${{ inputs.verify-command }}
+        run: |
+          set -euxo pipefail
+          export PATH="${INSTALL_PREFIX}/bin:${PATH}"
+          cd "${RUNNER_TEMP}"
+          bash -euxo pipefail -c "${VERIFY_COMMAND}"
